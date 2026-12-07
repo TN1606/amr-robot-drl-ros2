@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080b10">
+<title>AMR Control - Pi4</title>
+<style>
+  :root{
+    --bg:#080b10; --panel:#0f151d; --panel2:#131b25; --line:#1d2836;
+    --txt:#c9d6e4; --dim:#6b7c91; --bright:#eaf3fb;
+    --cyan:#56c4ff; --green:#3ddc97; --amber:#ffb84d; --red:#ff5c5c; --violet:#a78bfa;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0;background:var(--bg);color:var(--txt);overflow:hidden;
+    font-family:ui-monospace,SFMono-Regular,"Cascadia Mono",Menlo,Consolas,monospace;
+    font-size:13px;-webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit}
+  /* ------------------------------------------------------------ top bar */
+  .top{
+    display:flex;align-items:center;gap:12px;padding:8px 14px;flex-wrap:wrap;
+    border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#0e141c,#0a0f15);
+  }
+  .brand{display:flex;align-items:center;gap:10px;margin-right:4px}
+  .logo{
+    width:34px;height:34px;border-radius:9px;display:grid;place-items:center;
+    background:linear-gradient(145deg,#123047,#0c1c29);border:1px solid #1e3d55;
+    color:var(--cyan);font-weight:700;font-size:11px;letter-spacing:.5px;
+    box-shadow:0 0 18px rgba(86,196,255,.16) inset;
+  }
+  .brand h1{margin:0;font-size:13px;letter-spacing:.4px;color:var(--bright);font-weight:600}
+  .brand .sub{font-size:10px;color:var(--dim);letter-spacing:.3px}
+  .modes{display:flex;gap:6px;background:#0b1118;border:1px solid var(--line);padding:3px;border-radius:10px}
+  .mode{
+    background:transparent;border:0;color:var(--dim);padding:6px 13px;border-radius:8px;
+    cursor:pointer;font-size:11px;letter-spacing:.8px;transition:.15s;
+  }
+  .mode:hover{color:var(--txt);background:#131b25}
+  .mode.active{color:#031015;font-weight:700}
+  .mode.active[data-mode=idle]{background:#7f8ea3;box-shadow:0 0 14px rgba(127,142,163,.35)}
+  .mode.active[data-mode=slam]{background:var(--cyan);box-shadow:0 0 16px rgba(86,196,255,.45)}
+  .mode.active[data-mode=ai]{background:var(--violet);box-shadow:0 0 16px rgba(167,139,250,.45)}
+  .mode:disabled{opacity:.35;cursor:not-allowed}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+  .chip{
+    display:flex;align-items:center;gap:6px;background:#0b1118;border:1px solid var(--line);
+    border-radius:8px;padding:4px 8px;font-size:11px;color:var(--dim);white-space:nowrap
+  }
+  .chip b{color:var(--bright);font-weight:600;font-variant-numeric:tabular-nums}
+  .dot{width:7px;height:7px;border-radius:50%;background:#39465a}
+  .dot.ok{background:var(--green);box-shadow:0 0 8px rgba(61,220,151,.8)}
+  .dot.warn{background:var(--amber);box-shadow:0 0 8px rgba(255,184,77,.8)}
+  .dot.bad{background:var(--red);box-shadow:0 0 8px rgba(255,92,92,.8)}
+  .estop{
+    background:#3a0f14;border:1px solid #ff5c5c;color:#ffc0c0;padding:8px 16px;border-radius:10px;
+    font-weight:700;letter-spacing:.6px;font-size:12px;cursor:pointer;transition:.15s;white-space:nowrap
+  }
+  .estop:hover{background:#4d141b}
+  .estop.armed{background:var(--red);color:#2a0508;animation:pulse 1.1s infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 rgba(255,92,92,.55)}50%{box-shadow:0 0 22px rgba(255,92,92,.85)}}
+  /* ------------------------------------------------------------ layout */
+  main{display:grid;grid-template-columns:1fr 372px;height:calc(100% - 57px);min-height:0}
+  .mapwrap{position:relative;min-width:0;min-height:0;background:
+    radial-gradient(circle at 50% 40%,#0c1219 0%,#070a0e 70%)}
+  canvas#map{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+  canvas#map:active{cursor:grabbing}
+  .ov{position:absolute;z-index:3;pointer-events:none}
+  .mapctl{left:12px;top:12px;display:flex;gap:6px;pointer-events:auto}
+  .mapctl button{
+    width:34px;height:34px;background:#0f1720e6;border:1px solid var(--line);color:var(--txt);
+    border-radius:8px;cursor:pointer;font-size:14px;line-height:1;backdrop-filter:blur(6px)
+  }
+  .mapctl button:hover{border-color:#2e4560;color:var(--cyan)}
+  .mapctl button.on{border-color:var(--cyan);color:var(--cyan);background:#0d2233e6}
+  .legend{left:12px;bottom:12px;display:flex;gap:12px;font-size:10px;color:var(--dim);
+    background:#0c1219cc;border:1px solid var(--line);border-radius:8px;padding:6px 10px;backdrop-filter:blur(6px)}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .mapinfo{right:12px;bottom:12px;text-align:right;font-size:10px;color:var(--dim);
+    background:#0c1219cc;border:1px solid var(--line);border-radius:8px;padding:6px 10px;backdrop-filter:blur(6px)}
+  .mapinfo b{color:var(--bright)}
+  .nodata{
+    position:absolute;inset:0;display:grid;place-items:center;z-index:2;pointer-events:none;
+    font-size:12px;color:#41536a;letter-spacing:1px;text-align:center;line-height:1.9
+  }
+  .nodata.hide{display:none}
+  /* ------------------------------------------------------------ rail */
+  .rail{overflow-y:auto;overflow-x:hidden;border-left:1px solid var(--line);background:#0a0f15}
+  .rail::-webkit-scrollbar{width:8px}
+  .rail::-webkit-scrollbar-thumb{background:#1d2836;border-radius:4px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:11px;margin:10px 10px 0;overflow:hidden}
+  .panel:last-child{margin-bottom:10px}
+  .panel-h{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 11px;
+    border-bottom:1px solid var(--line);font-size:10px;letter-spacing:1.2px;color:var(--dim);text-transform:uppercase
+  }
+  .panel-h b{color:var(--cyan);font-weight:600;letter-spacing:.6px;text-transform:none;font-size:10px}
+  .panel-b{padding:10px 11px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px}
+  .metric{background:var(--panel2);border:1px solid #18222e;border-radius:8px;padding:5px 8px 6px;min-width:0}
+  .metric .k{font-size:9.5px;color:var(--dim);letter-spacing:.6px;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .metric .v{font-size:15px;color:var(--bright);font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+  .metric .v span{font-size:10px;color:var(--dim);margin-left:2px}
+  .metric.hot .v{color:var(--amber)}
+  .metric.crit .v{color:var(--red)}
+  /* safety bar */
+  .bar{height:9px;border-radius:5px;background:#0a1017;border:1px solid #18222e;overflow:hidden;position:relative}
+  .bar > i{display:block;height:100%;border-radius:4px;transition:width .12s linear}
+  .barrow{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--dim)}
+  .barrow .bar{flex:1}
+  /* lidar strip */
+  canvas#rays{display:block;width:100%;height:56px}
+  /* joystick */
+  .joywrap{display:flex;align-items:center;gap:12px}
+  .joy{
+    width:132px;height:132px;border-radius:50%;position:relative;flex:0 0 auto;touch-action:none;
+    background:radial-gradient(circle at 50% 50%,#0d151e 0%,#0a1017 70%);
+    border:1px solid #22303f;box-shadow:0 0 22px rgba(0,0,0,.5) inset
+  }
+  .joy::before,.joy::after{content:"";position:absolute;background:#1b2735}
+  .joy::before{left:50%;top:14px;bottom:14px;width:1px}
+  .joy::after{top:50%;left:14px;right:14px;height:1px}
+  .knob{
+    position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;
+    background:radial-gradient(circle at 38% 32%,#2b4d68,#142a3b);
+    border:1px solid #2f5c7d;box-shadow:0 4px 14px rgba(0,0,0,.55);
+    display:grid;place-items:center;color:#8fc7ea;font-size:10px;
+    transition:background .1s;will-change:transform
+  }
+  .joy.active .knob{background:radial-gradient(circle at 38% 32%,#3b7ba6,#1a4058);border-color:var(--cyan)}
+  .joyside{flex:1;min-width:0;font-size:10px;color:var(--dim);line-height:1.8}
+  .joyside b{color:var(--bright);font-variant-numeric:tabular-nums}
+  kbd{background:#16202c;border:1px solid #22303f;border-bottom-width:2px;border-radius:4px;
+      padding:0 4px;font-size:10px;color:#9fb2c6;font-family:inherit}
+  .btn{
+    background:#16202c;border:1px solid var(--line);color:var(--txt);padding:6px 10px;border-radius:8px;
+    cursor:pointer;font-size:11px;transition:.15s;white-space:nowrap
+  }
+  .btn:hover{border-color:#2e4560;background:#1b2735}
+  .btn.primary{background:#0d2739;border-color:#1f5375;color:#a9dcfa}
+  .btn.primary:hover{background:#123449;border-color:#2b6d96}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  input[type=text]{
+    flex:1;min-width:0;background:#0a1017;border:1px solid var(--line);color:var(--txt);
+    border-radius:8px;padding:6px 9px;font:inherit;font-size:11px;outline:none
+  }
+  input[type=text]:focus{border-color:#2b6d96}
+  /* log */
+  .log{height:170px;overflow-y:auto;padding:6px 9px;font-size:11px;line-height:1.65}
+  .log::-webkit-scrollbar{width:6px}
+  .log::-webkit-scrollbar-thumb{background:#1d2836;border-radius:3px}
+  .log .e{display:flex;gap:6px;white-space:pre-wrap;word-break:break-word}
+  .log .t{color:#3f5064;flex:0 0 auto}
+  .log .s{color:#4d6a86;flex:0 0 auto}
+  .log .m{color:#a9bacd}
+  .log .e.warn .m{color:var(--amber)}
+  .log .e.error .m{color:var(--red)}
+  /* maps */
+  .maplist{max-height:118px;overflow-y:auto;font-size:11px}
+  .maplist a{display:flex;justify-content:space-between;gap:8px;color:#9fc9e4;text-decoration:none;
+    padding:3px 0;border-bottom:1px dotted #1a2330}
+  .maplist a:hover{color:var(--cyan)}
+  .maplist .d{color:#4f6480}
+  .empty{color:#3f5064;font-size:11px}
+  /* toast */
+  #toasts{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:50;display:flex;
+    flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+  .toast{background:#0f1a24;border:1px solid #24435c;color:#c9d6e4;padding:7px 14px;border-radius:9px;
+    font-size:11px;box-shadow:0 8px 26px rgba(0,0,0,.55);animation:up .18s ease}
+  .toast.bad{border-color:#7a2530;color:#ffb9b9}
+  .toast.good{border-color:#1e5c46;color:#a9f0d3}
+  @keyframes up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  /* focus mode */
+  body.focus main{grid-template-columns:1fr}
+  body.focus .rail{display:none}
+  /* mobile */
+  @media (max-width:900px){
+    main{grid-template-columns:1fr;grid-template-rows:52vh 1fr;height:auto;min-height:0}
+    body{overflow:auto}
+    .rail{border-left:0;border-top:1px solid var(--line)}
+    .brand .sub{display:none}
+    .chips{display:none}
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <div class="logo">AMR</div>
+    <div>
+      <h1>Robot Dashboard</h1>
+      <div class="sub">RPLIDAR A1 &middot; ESP32-S3 &middot; ROS 2 Humble &middot; pi4</div>
+    </div>
+  </div>
+
+  <div class="modes" id="modes">
+    <button class="mode active" data-mode="idle">IDLE</button>
+    <button class="mode" data-mode="slam">SLAM</button>
+    <button class="mode" data-mode="ai">AI NAV</button>
+  </div>
+
+  <div class="chips">
+    <div class="chip"><span class="dot" id="d-link"></span><span id="c-link">offline</span></div>
+    <div class="chip"><span class="dot" id="d-scan"></span>LiDAR <b id="c-scanhz">-</b> Hz</div>
+    <div class="chip">T <b id="c-temp">-</b>&deg;C</div>
+    <div class="chip">CPU <b id="c-cpu">-</b>%</div>
+    <div class="chip">RAM <b id="c-ram">-</b>%</div>
+    <div class="chip">RSSI <b id="c-rssi">-</b> dBm</div>
+  </div>
+
+  <button class="estop" id="estop">D&#7914;NG KH&#7848;N C&#7844;P</button>
+</header>
+
+<main>
+  <section class="mapwrap">
+    <canvas id="map"></canvas>
+    <div class="nodata" id="nodata">CH&#431;A C&Oacute; B&#7842;N &#272;&#7890;<br><span style="font-size:10px">b&#7853;t ch&#7871; &#273;&#7897; SLAM r&#7891;i l&aacute;i xe &#273;&#7875; qu&eacute;t</span></div>
+
+    <div class="ov mapctl">
+      <button id="btn-in" title="Ph&oacute;ng to">+</button>
+      <button id="btn-out" title="Thu nh&#7887;">&minus;</button>
+      <button id="btn-fit" title="V&#7915;a khung h&igrave;nh">&#9974;</button>
+      <button id="btn-follow" class="on" title="B&aacute;m xe">&#9673;</button>
+      <button id="btn-focus" title="&#7842;n b&#7843;ng b&ecirc;n">&#9727;</button>
+    </div>
+
+    <div class="ov legend">
+      <span><i style="background:#56c4ff"></i>t&#432;&#7901;ng</span>
+      <span><i style="background:#20262e"></i>tr&#7889;ng</span>
+      <span><i style="background:#0d1117;border:1px solid #26303c"></i>ch&#432;a bi&#7871;t</span>
+      <span><i style="background:#3ddc97"></i>qu&#7929; &#273;&#7841;o</span>
+    </div>
+
+    <div class="ov mapinfo" id="mapinfo">
+      <b id="mi-dim">-</b><br>
+      <span id="mi-size">-</span> &middot; <span id="mi-known">-</span>% bi&#7871;t
+    </div>
+  </section>
+
+  <aside class="rail">
+
+    <div class="panel">
+      <div class="panel-h">Tr&#7841;ng th&aacute;i <b id="p-mode">IDLE</b></div>
+      <div class="panel-b">
+        <div class="grid3">
+          <div class="metric"><div class="k">x</div><div class="v" id="m-x">0.00<span>m</span></div></div>
+          <div class="metric"><div class="k">y</div><div class="v" id="m-y">0.00<span>m</span></div></div>
+          <div class="metric"><div class="k">&theta;</div><div class="v" id="m-th">0&deg;</div></div>
+        </div>
+        <div class="grid3" style="margin-top:7px">
+          <div class="metric"><div class="k">v</div><div class="v" id="m-v">0.00<span>m/s</span></div></div>
+          <div class="metric"><div class="k">w</div><div class="v" id="m-w">0.00<span>rad/s</span></div></div>
+          <div class="metric"><div class="k">uptime</div><div class="v" id="m-up">0<span>s</span></div></div>
+        </div>
+        <div class="grid2" style="margin-top:7px">
+          <div class="metric"><div class="k">b&aacute;nh tr&aacute;i</div><div class="v" id="m-rl">0<span>rpm</span></div></div>
+          <div class="metric"><div class="k">b&aacute;nh ph&#7843;i</div><div class="v" id="m-rr">0<span>rpm</span></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">LiDAR &amp; an to&agrave;n <b id="p-lidar">-</b></div>
+      <div class="panel-b">
+        <div class="grid3">
+          <div class="metric" id="box-front"><div class="k">v&#7853;t c&#7843;n tr&#432;&#7899;c</div><div class="v" id="m-front">-<span>m</span></div></div>
+          <div class="metric"><div class="k">&#273;i&#7875;m</div><div class="v" id="m-npts">0</div></div>
+          <div class="metric"><div class="k">gi&#7899;i h&#7841;n v</div><div class="v" id="m-scale">100<span>%</span></div></div>
+        </div>
+
+        <div style="margin-top:9px" class="barrow">
+          <span>&#273;I</span>
+          <div class="bar"><i id="bar-safety" style="width:100%;background:var(--green)"></i></div>
+          <span>D&#7914;NG</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:9px;color:#3f5064;margin-top:3px">
+          <span>0 m</span><span style="color:#7a4a2a">0.35 phanh</span><span style="color:#7a6a2a">0.75 gi&#7843;m t&#7889;c</span><span>1.5 m</span>
+        </div>
+
+        <canvas id="rays" style="margin-top:8px"></canvas>
+        <div style="display:flex;justify-content:space-between;font-size:9px;color:#3f5064">
+          <span>&larr; sau</span><span>tr&aacute;i</span><span>TR&#431;&#7898;C</span><span>ph&#7843;i</span><span>sau &rarr;</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">AI Navigator <b id="p-ai">OFF</b></div>
+      <div class="panel-b" style="font-size:11px;color:var(--dim);word-break:break-word" id="ai-status">
+        Ch&#432;a b&#7853;t AI. Ch&#7871; &#273;&#7897; AI t&#7921; l&aacute;i, kh&ocirc;ng nh&#7853;n W/A/S/D.
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">&#272;i&#7873;u khi&#7875;n tay</div>
+      <div class="panel-b">
+        <div class="joywrap">
+          <div class="joy" id="joy"><div class="knob" id="knob">DRIVE</div></div>
+          <div class="joyside">
+            <div>v <b id="j-v">0.00</b> m/s</div>
+            <div>w <b id="j-w">0.00</b> rad/s</div>
+            <div style="margin-top:4px">
+              <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> l&aacute;i<br>
+              <kbd>Space</kbd> d&#7915;ng
+            </div>
+            <div style="margin-top:4px">
+              max <b id="j-vmax">0.15</b> m/s
+            </div>
+            <input type="range" id="vmax" min="5" max="25" value="15" style="width:100%;accent-color:#56c4ff">
+          </div>
+        </div>
+        <div class="row" style="margin-top:9px">
+          <button class="btn" id="btn-zero" style="flex:1">D&#7914;NG NGAY</button>
+          <button class="btn" id="btn-center" style="flex:1">V&#7873; 0,0</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">B&#7843;n &#273;&#7891;</div>
+      <div class="panel-b">
+        <div class="row">
+          <input type="text" id="mapname" placeholder="ten_ban_do">
+          <button class="btn primary" id="btn-save">L&#431;U</button>
+        </div>
+        <div class="row" style="margin-top:7px">
+          <button class="btn" id="btn-csv">T&#7842;I LOG CSV</button>
+          <button class="btn" id="btn-clear">XO&Aacute; QU&#7928; &#272;&#7840;O</button>
+          <button class="btn" id="btn-reset" title="X&oacute;a map v&agrave; qu&eacute;t l&#7841;i t&#7915; &#273;&#7847;u">QU&Eacute;T L&#7840;I</button>
+        </div>
+        <div class="maplist" id="maplist" style="margin-top:8px"><div class="empty">ch&#432;a l&#432;u b&#7843;n &#273;&#7891; n&agrave;o</div></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">Nh&#7853;t k&yacute; <b id="p-sys">-</b></div>
+      <div class="log" id="log"></div>
+    </div>
+
+  </aside>
+</main>
+
+<div id="toasts"></div>
+
+<script>
+"use strict";
+
+/* =========================================================================== state */
+const S = {
+  mode: 'idle', estop: false, procs: {},
+  tele: null, sys: {},
+  map: {seq:0, w:0, h:0, res:0.05, ox:0, oy:0, known:0, occ:0},
+  img: null, hasMap: false,
+  scale: 8, panX: 0, panY: 0,
+  follow: true, autoFit: true,
+  trail: [],
+  joy: {active:false, v:0, w:0, id:null},
+  keys: Object.create(null),
+  vmax: 0.15, wmax: 0.6,
+  lastInput: 0,
+  maps: [],
+};
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const rad2deg = (r) => r * 180 / Math.PI;
+
+/* =========================================================================== canvas */
+const cv = $('map');
+const ctx = cv.getContext('2d');
+let CW = 0, CH = 0, DPR = 1;
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const r = cv.getBoundingClientRect();
+  CW = Math.max(1, r.width); CH = Math.max(1, r.height);
+  cv.width = Math.round(CW * DPR); cv.height = Math.round(CH * DPR);
+}
+new ResizeObserver(() => { resize(); if (S.autoFit && S.hasMap) fit(); }).observe(cv);
+window.addEventListener('resize', resize);
+
+/* image pixel -> canvas pixel */
+const imgW = () => S.map.w;
+const imgH = () => S.map.h;
+
+function fit() {
+  if (!S.hasMap) return;
+  const m = S.map;
+  S.scale = clamp(Math.min(CW / m.w, CH / m.h) * 0.9, 0.4, 60);
+  S.panX = (CW - m.w * S.scale) / 2;
+  S.panY = (CH - m.h * S.scale) / 2;
+  S.follow = false; S.autoFit = false;
+  $('btn-follow').classList.remove('on');
+}
+
+function followRobot() {
+  if (!S.hasMap || !S.tele) return;
+  const m = S.map, p = S.tele.pose;
+  const px = (p.x - m.ox) / m.res;
+  const py = (m.oy + m.h * m.res - p.y) / m.res;
+  S.panX = CW / 2 - px * S.scale;
+  S.panY = CH / 2 - py * S.scale;
+}
+
+/* world metres -> canvas pixels */
+function w2c(wx, wy) {
+  const m = S.map;
+  return [
+    S.panX + ((wx - m.ox) / m.res) * S.scale,
+    S.panY + ((m.oy + m.h * m.res - wy) / m.res) * S.scale,
+  ];
+}
+
+/* =========================================================================== draw */
+function draw() {
+  requestAnimationFrame(draw);
+  if (!CW) resize();
+
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, CW, CH);
+
+  // luoi nen
+  ctx.strokeStyle = '#0e151d'; ctx.lineWidth = 1;
+  for (let x = 0; x < CW; x += 40) { ctx.beginPath(); ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, CH); ctx.stroke(); }
+  for (let y = 0; y < CH; y += 40) { ctx.beginPath(); ctx.moveTo(0, y + .5); ctx.lineTo(CW, y + .5); ctx.stroke(); }
+
+  if (S.follow) followRobot();
+
+  // ban do
+  if (S.img && S.hasMap) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(S.img, S.panX, S.panY, imgW() * S.scale, imgH() * S.scale);
+    // vien khung ban do
+    ctx.strokeStyle = '#182635'; ctx.lineWidth = 1;
+    ctx.strokeRect(S.panX - .5, S.panY - .5, imgW() * S.scale + 1, imgH() * S.scale + 1);
+  }
+
+  const t = S.tele;
+  if (!t) return;
+
+  // quy dao
+  if (S.trail.length > 1 && S.hasMap) {
+    ctx.beginPath();
+    for (let i = 0; i < S.trail.length; i++) {
+      const [cx, cy] = w2c(S.trail[i][0], S.trail[i][1]);
+      i ? ctx.lineTo(cx, cy) : ctx.moveTo(cx, cy);
+    }
+    ctx.strokeStyle = 'rgba(61,220,151,.55)';
+    ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke();
+  }
+
+  if (!S.hasMap) return;
+  const [rx, ry] = w2c(t.pose.x, t.pose.y);
+  const th = t.pose.th;
+  const cs = Math.cos(th), sn = Math.sin(th);
+
+  // vong an toan
+  if (t.scan && t.scan.ok && S.scale > 2) {
+    const rBrake = (0.35 / S.map.res) * S.scale;
+    const rSlow = (0.75 / S.map.res) * S.scale;
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(255,92,92,.45)';
+    ctx.beginPath(); ctx.arc(rx, ry, rBrake, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,184,77,.30)';
+    ctx.beginPath(); ctx.arc(rx, ry, rSlow, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 24 tia lidar
+  const rays = t.scan && t.scan.rays;
+  if (rays && t.scan.ok) {
+    for (let k = 0; k < 24; k++) {
+      const a = -Math.PI + k * (Math.PI / 12);
+      const wa = th + a;
+      const d = rays[k];
+      const len = (Math.min(d, 3.5) / S.map.res) * S.scale;
+      const dx = Math.cos(wa), dy = -Math.sin(wa);
+      const x1 = rx + dx * 5 * S.scale / 8, y1 = ry + dy * 5 * S.scale / 8;
+      const x2 = rx + dx * len, y2 = ry + dy * len;
+      let col;
+      if (d < 0.35) col = 'rgba(255,92,92,.95)';
+      else if (d < 0.75) col = 'rgba(255,184,77,.85)';
+      else col = 'rgba(86,196,255,.45)';
+      ctx.strokeStyle = col; ctx.lineWidth = k === 12 ? 1.8 : 1.1;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      if (d < 2.2) {
+        ctx.fillStyle = col;
+        ctx.fillRect(x2 - 1.2, y2 - 1.2, 2.4, 2.4);
+      }
+    }
+  }
+
+  // than xe
+  const R = Math.max(10, (0.13 / S.map.res) * S.scale);
+  ctx.save();
+  ctx.translate(rx, ry);
+  ctx.rotate(-th);
+  ctx.beginPath();
+  ctx.moveTo(R * 0.95, 0);
+  ctx.lineTo(-R * 0.6, R * 0.62);
+  ctx.lineTo(-R * 0.35, 0);
+  ctx.lineTo(-R * 0.6, -R * 0.62);
+  ctx.closePath();
+  ctx.fillStyle = S.estop ? 'rgba(255,92,92,.9)' : 'rgba(86,196,255,.92)';
+  ctx.shadowColor = S.estop ? 'rgba(255,92,92,.9)' : 'rgba(86,196,255,.9)';
+  ctx.shadowBlur = 14;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = '#031015'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.restore();
+
+  // huong nhin
+  ctx.strokeStyle = 'rgba(86,196,255,.35)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(rx + cs * R * 1.1, ry - sn * R * 1.1);
+  ctx.lineTo(rx + cs * R * 3.2, ry - sn * R * 3.2);
+  ctx.stroke();
+
+  // lidar strip
+  drawRays(rays);
+}
+
+let rayCanvas = $('rays'), rayCtx = rayCanvas.getContext('2d');
+function drawRays(rays) {
+  const r = rayCanvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+  if (rayCanvas.width !== w * dpr || rayCanvas.height !== h * dpr) {
+    rayCanvas.width = w * dpr; rayCanvas.height = h * dpr;
+  }
+  rayCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  rayCtx.clearRect(0, 0, w, h);
+  if (!rays) return;
+  const n = 24, gap = 2, bw = (w - gap * (n - 1)) / n;
+  for (let k = 0; k < n; k++) {
+    const d = clamp(rays[k] / 3.5, 0, 1);
+    const bh = Math.max(2, d * (h - 4));
+    const x = k * (bw + gap);
+    let col = '#56c4ff';
+    if (rays[k] < 0.35) col = '#ff5c5c';
+    else if (rays[k] < 0.75) col = '#ffb84d';
+    rayCtx.fillStyle = '#131b25';
+    rayCtx.fillRect(x, 0, bw, h);
+    rayCtx.fillStyle = col;
+    rayCtx.globalAlpha = k === 12 ? 1 : .8;
+    rayCtx.fillRect(x, h - bh, bw, bh);
+    rayCtx.globalAlpha = 1;
+  }
+  // vach giua = truoc
+  rayCtx.strokeStyle = 'rgba(255,255,255,.18)';
+  rayCtx.beginPath();
+  rayCtx.moveTo(w / 2, 0); rayCtx.lineTo(w / 2, h); rayCtx.stroke();
+}
+
+/* =========================================================================== interactions */
+cv.addEventListener('pointerdown', (e) => {
+  cv.setPointerCapture(e.pointerId);
+  cv._drag = {x: e.clientX, y: e.clientY};
+  S.follow = false; $('btn-follow').classList.remove('on');
+});
+cv.addEventListener('pointermove', (e) => {
+  if (!cv._drag) return;
+  S.panX += e.clientX - cv._drag.x;
+  S.panY += e.clientY - cv._drag.y;
+  cv._drag = {x: e.clientX, y: e.clientY};
+});
+const endDrag = () => { cv._drag = null; };
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const r = cv.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  const ix = (mx - S.panX) / S.scale, iy = (my - S.panY) / S.scale;
+  S.scale = clamp(S.scale * Math.exp(-e.deltaY * 0.0016), 0.4, 60);
+  S.panX = mx - ix * S.scale;
+  S.panY = my - iy * S.scale;
+  S.autoFit = false;
+}, {passive: false});
+
+$('btn-in').onclick = () => zoomCenter(1.3);
+$('btn-out').onclick = () => zoomCenter(1 / 1.3);
+function zoomCenter(f) {
+  const ix = (CW / 2 - S.panX) / S.scale, iy = (CH / 2 - S.panY) / S.scale;
+  S.scale = clamp(S.scale * f, 0.4, 60);
+  S.panX = CW / 2 - ix * S.scale; S.panY = CH / 2 - iy * S.scale;
+}
+$('btn-fit').onclick = () => { S.autoFit = true; fit(); };
+$('btn-follow').onclick = () => {
+  S.follow = !S.follow;
+  $('btn-follow').classList.toggle('on', S.follow);
+};
+$('btn-focus').onclick = () => {
+  document.body.classList.toggle('focus');
+  setTimeout(() => { resize(); if (S.autoFit) fit(); }, 60);
+};
+
+/* =========================================================================== SSE */
+let es = null, linkOk = false;
+
+function connect() {
+  if (es) es.close();
+  es = new EventSource('/stream');
+
+  es.onopen = () => { linkOk = true; paintLink(); };
+  es.onerror = () => { linkOk = false; paintLink(); };
+
+  es.addEventListener('snapshot', (e) => {
+    const d = JSON.parse(e.data);
+    S.mode = d.mode; S.estop = d.estop; S.procs = d.procs || {};
+    paintMode(); paintProcs(); paintEstop();
+    (d.logs || []).forEach(addLog);
+    refreshMaps();
+  });
+
+  es.addEventListener('tele', (e) => {
+    const d = JSON.parse(e.data);
+    S.tele = d;
+    if (d.mode !== S.mode) { S.mode = d.mode; paintMode(); }
+    if (d.estop !== S.estop) { S.estop = d.estop; paintEstop(); }
+    S.procs = d.procs || S.procs;
+    paintTele(d); paintProcs();
+    if (d.mode === 'ai' && !d.procs.ai) {
+      $('ai-status').textContent = 'AI process da dung - kiem tra nhat ky.';
+      $('p-ai').textContent = 'FAULT';
+      $('p-ai').style.color = 'var(--red)';
+    }
+    const p = d.pose;
+    const last = S.trail[S.trail.length - 1];
+    if (!last || Math.hypot(p.x - last[0], p.y - last[1]) > 0.015) {
+      S.trail.push([p.x, p.y]);
+      if (S.trail.length > 1500) S.trail.shift();
+    }
+  });
+
+  es.addEventListener('map', (e) => {
+    const d = JSON.parse(e.data);
+    S.map = {seq:d.seq, w:d.w, h:d.h, res:d.res, ox:d.ox, oy:d.oy, known:d.known, occ:d.occ};
+    const im = new Image();
+    im.onload = () => {
+      S.img = im; S.hasMap = true;
+      $('nodata').classList.add('hide');
+      if (S.autoFit) fit();
+    };
+    im.src = 'data:image/png;base64,' + d.png;
+    $('mi-dim').textContent = d.w + ' x ' + d.h + ' @ ' + d.res.toFixed(3) + ' m';
+    $('mi-size').textContent = (d.w * d.res).toFixed(2) + ' x ' + (d.h * d.res).toFixed(2) + ' m';
+    $('mi-known').textContent = (d.known * 100).toFixed(1);
+  });
+
+  es.addEventListener('mapclear', () => {
+    S.img = null; S.hasMap = false; S.map = {seq:0, w:0, h:0, res:0.05, ox:0, oy:0, known:0, occ:0};
+    S.trail = []; S.autoFit = true;
+    $('nodata').classList.remove('hide');
+    $('mi-dim').textContent = '-'; $('mi-size').textContent = '-'; $('mi-known').textContent = '-';
+  });
+
+  es.addEventListener('sys', (e) => {
+    S.sys = JSON.parse(e.data); paintSys();
+  });
+
+  es.addEventListener('ai_status', (e) => {
+    const d = JSON.parse(e.data);
+    $('ai-status').textContent = d.msg;
+    $('p-ai').textContent = 'ONNX';
+    $('p-ai').style.color = 'var(--violet)';
+  });
+
+  es.addEventListener('log', (e) => addLog(JSON.parse(e.data)));
+
+  es.addEventListener('mode', (e) => {
+    S.mode = JSON.parse(e.data).mode; paintMode();
+  });
+
+  es.addEventListener('estop', (e) => {
+    S.estop = JSON.parse(e.data).on; paintEstop();
+  });
+}
+
+function paintLink() {
+  $('d-link').className = 'dot ' + (linkOk ? 'ok' : 'bad');
+  $('c-link').textContent = linkOk ? 'online' : 'offline';
+  paintMode();
+}
+
+/* =========================================================================== paint */
+function paintMode() {
+  document.querySelectorAll('.mode').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === S.mode);
+    b.disabled = S.estop || !linkOk || (b.dataset.mode === 'ai' &&
+      (!S.tele || !S.tele.scan.ok || !S.tele.odom_ok));
+  });
+  $('p-mode').textContent = S.mode.toUpperCase();
+  $('p-ai').textContent = S.mode === 'ai' ? 'ACTIVE' : 'OFF';
+  $('p-ai').style.color = S.mode === 'ai' ? 'var(--violet)' : 'var(--dim)';
+  $('p-mode').style.color = S.mode === 'ai' ? 'var(--violet)' : S.mode === 'slam' ? 'var(--cyan)' : 'var(--dim)';
+}
+
+function paintEstop() {
+  const b = $('estop');
+  b.classList.toggle('armed', S.estop);
+  b.innerHTML = S.estop ? 'RESET E-STOP' : 'D&#7914;NG KH&#7848;N C&#7844;P';
+  paintMode();
+}
+
+function paintProcs() {
+  const p = S.procs || {};
+  $('p-sys').textContent = (p.slam ? 'SLAM+' : '') + (p.ai ? 'AI+' : '') + (p.base ? 'BASE' : '-');
+}
+
+function fmt(v, d) { return (v === null || v === undefined || isNaN(v)) ? '-' : Number(v).toFixed(d); }
+
+function paintTele(t) {
+  if (!t.scan.ok || !t.odom_ok) {
+    $('p-lidar').textContent = !t.scan.ok ? 'SCAN MAT' : 'ODOM MAT';
+    $('p-lidar').style.color = 'var(--red)';
+  }
+  $('m-x').innerHTML = fmt(t.pose.x, 2) + '<span>m</span>';
+  $('m-y').innerHTML = fmt(t.pose.y, 2) + '<span>m</span>';
+  $('m-th').innerHTML = Math.round(rad2deg(t.pose.th)) + '&deg;';
+  $('m-v').innerHTML = fmt(t.vel.v, 2) + '<span>m/s</span>';
+  $('m-w').innerHTML = fmt(t.vel.w, 2) + '<span>rad/s</span>';
+  $('m-up').innerHTML = t.uptime + '<span>s</span>';
+  $('m-rl').innerHTML = fmt(t.rpm.l, 1) + '<span>rpm</span>';
+  $('m-rr').innerHTML = fmt(t.rpm.r, 1) + '<span>rpm</span>';
+
+  $('c-scanhz').textContent = t.scan.ok ? (t.scan.hz || '-') : '-';
+  $('d-scan').className = 'dot ' + (t.scan.ok ? 'ok' : 'bad');
+
+  const f = t.scan.front;
+  if (f === null || f === undefined) {
+    $('m-front').innerHTML = '-<span>m</span>';
+    $('box-front').className = 'metric';
+  } else {
+    $('m-front').innerHTML = f.toFixed(2) + '<span>m</span>';
+    $('box-front').className = 'metric ' + (f < 0.35 ? 'crit' : f < 0.75 ? 'hot' : '');
+    const pct = clamp(f / 1.5, 0, 1) * 100;
+    const bar = $('bar-safety');
+    bar.style.width = Math.max(3, pct) + '%';
+    bar.style.background = f < 0.35 ? 'var(--red)' : f < 0.75 ? 'var(--amber)' : 'var(--green)';
+    const sc = clamp((f - 0.35) / 0.40, 0, 1);
+    $('m-scale').innerHTML = Math.round(sc * 100) + '<span>%</span>';
+  }
+  $('m-npts').textContent = t.scan.n || 0;
+  if (t.scan.ok && t.odom_ok) {
+    $('p-lidar').textContent = 'ON';
+    $('p-lidar').style.color = 'var(--green)';
+  }
+  paintMode();
+}
+
+function paintSys() {
+  const s = S.sys;
+  $('c-temp').textContent = s.temp !== undefined && s.temp !== null ? s.temp : '-';
+  $('c-cpu').textContent = s.cpu !== undefined ? s.cpu : '-';
+  $('c-ram').textContent = s.ram !== undefined ? s.ram : '-';
+  $('c-rssi').textContent = s.rssi !== undefined ? s.rssi : '-';
+  if (s.temp >= 75) $('c-temp').style.color = 'var(--red)';
+  else if (s.temp >= 65) $('c-temp').style.color = 'var(--amber)';
+  else $('c-temp').style.color = '';
+}
+
+/* =========================================================================== log */
+const logEl = $('log');
+let logCount = 0;
+function addLog(e) {
+  if (!e || !e.msg) return;
+  if (logCount > 260) { logEl.firstChild && logEl.removeChild(logEl.firstChild); }
+  const atBottom = logEl.scrollTop + logEl.clientHeight > logEl.scrollHeight - 30;
+  const d = document.createElement('div');
+  d.className = 'e ' + (e.lvl || 'info');
+  d.innerHTML = '<span class="t">' + e.t + '</span><span class="s">' + esc(e.src || '') + '</span><span class="m">' + esc(e.msg) + '</span>';
+  logEl.appendChild(d);
+  logCount++;
+  if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+}
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+/* =========================================================================== toast */
+function toast(msg, kind) {
+  const d = document.createElement('div');
+  d.className = 'toast ' + (kind || '');
+  d.textContent = msg;
+  $('toasts').appendChild(d);
+  setTimeout(() => d.remove(), 2600);
+}
+
+/* =========================================================================== api */
+async function api(path, body) {
+  try {
+    const r = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    let j = {};
+    try { j = await r.json(); } catch (e) {}
+    return {ok: r.ok, status: r.status, ...j};
+  } catch (e) {
+    return {ok: false, msg: 'Mat ket noi Pi'};
+  }
+}
+
+/* mode buttons */
+document.querySelectorAll('.mode').forEach(b => {
+  b.onclick = async () => {
+    const m = b.dataset.mode;
+    if (m === S.mode) return;
+    if (S.estop) { toast('Dang E-STOP, reset truoc', 'bad'); return; }
+    if (m === 'ai') {
+      if (!confirm('Bat AI NAV? Xe se tu lai bang policy ONNX.\nChi bat khi da don vat can va co nguoi dung canh.')) return;
+    }
+    b.disabled = true;
+    const r = await api('/api/mode', {mode: m});
+    paintMode();
+    if (r.ok) toast('Mode: ' + m.toUpperCase(), 'good');
+    else toast('Loi: ' + (r.msg || r.status), 'bad');
+  };
+});
+
+/* estop */
+$('estop').onclick = async () => {
+  const on = !S.estop;
+  const r = await api('/api/estop', {on});
+  if (r.ok) {
+    S.estop = r.estop; paintEstop();
+    toast(on ? 'E-STOP BAT' : 'Da giai phong E-STOP', on ? 'bad' : 'good');
+  } else toast('Loi E-STOP', 'bad');
+};
+
+/* joystick */
+const joy = $('joy'), knob = $('knob');
+function joyMove(ev) {
+  if (!S.joy.active) return;
+  const r = joy.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let dx = ev.clientX - cx, dy = ev.clientY - cy;
+  const lim = r.width / 2 - 26;
+  const d = Math.hypot(dx, dy);
+  if (d > lim) { dx *= lim / d; dy *= lim / d; }
+  knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+  const nx = dx / lim, ny = dy / lim;
+  S.joy.v = -ny * S.vmax;
+  S.joy.w = -nx * S.wmax;
+  $('j-v').textContent = S.joy.v.toFixed(2);
+  $('j-w').textContent = S.joy.w.toFixed(2);
+}
+joy.addEventListener('pointerdown', (e) => {
+  if (S.estop || S.mode === 'ai') { toast('Khong dieu khien tay duoc', 'bad'); return; }
+  S.joy.active = true; joy.classList.add('active');
+  joy.setPointerCapture(e.pointerId);
+  joyMove(e);
+});
+joy.addEventListener('pointermove', joyMove);
+function joyEnd() {
+  if (!S.joy.active) return;
+  S.joy.active = false; joy.classList.remove('active');
+  knob.style.transform = '';
+  S.joy.v = S.joy.w = 0; $('j-v').textContent = '0.00'; $('j-w').textContent = '0.00';
+}
+joy.addEventListener('pointerup', joyEnd);
+joy.addEventListener('pointercancel', joyEnd);
+
+$('vmax').oninput = (e) => {
+  S.vmax = Number(e.target.value) / 100;
+  S.wmax = Math.min(1.2, S.vmax * 4);
+  $('j-vmax').textContent = S.vmax.toFixed(2);
+};
+
+$('btn-zero').onclick = () => {
+  S.joy.v = S.joy.w = 0; joyEnd();
+  Object.keys(S.keys).forEach(k => delete S.keys[k]);
+  api('/api/cmd', {v: 0, w: 0, protocol: 'manual-v2'});
+  toast('Da gui lenh dung');
+};
+
+$('btn-center').onclick = () => {
+  // dua khung nhin ve goc (0,0) cua ban do
+  if (!S.hasMap) return;
+  S.follow = false; $('btn-follow').classList.remove('on');
+  S.panX = CW / 2; S.panY = CH / 2;
+};
+
+/* keyboard */
+const KEYMAP = {
+  KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0],
+  KeyA: [0, 1], ArrowLeft: [0, 1], KeyD: [0, -1], ArrowRight: [0, -1],
+};
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); $('btn-zero').click(); return; }
+  if (KEYMAP[e.code]) { e.preventDefault(); S.keys[e.code] = 1; }
+});
+window.addEventListener('keyup', (e) => { if (KEYMAP[e.code]) delete S.keys[e.code]; });
+window.addEventListener('blur', () => { Object.keys(S.keys).forEach(k => delete S.keys[k]); });
+
+/* control loop 10 Hz */
+setInterval(async () => {
+  if (S.estop || S.mode === 'ai' || !linkOk) return;
+  let v = 0, w = 0;
+  if (S.joy.active) { v = S.joy.v; w = S.joy.w; }
+  else {
+    let fw = 0, rot = 0;
+    for (const k in S.keys) { fw += KEYMAP[k][0]; rot += KEYMAP[k][1]; }
+    v = clamp(fw, -1, 1) * S.vmax * 0.8;
+    w = clamp(rot, -1, 1) * S.wmax;
+  }
+  const active = (v !== 0 || w !== 0);
+  if (active) S.lastInput = Date.now();
+  // gui zero them 0.7s sau khi nha de dam bao dung han
+  if (!active && Date.now() - S.lastInput > 700) return;
+  try {
+    const res = await fetch('/api/cmd', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({v: +v.toFixed(3), w: +w.toFixed(3), protocol: 'manual-v2',
+        source: S.joy.active ? 'joystick' : 'keyboard',
+        keys: S.joy.active ? '' : Object.keys(S.keys).sort().join('+')}),
+    });
+    if (!res.ok && active) {
+      const d = await res.json();
+      if (Date.now() - (S.lastError || 0) > 2000) {
+        toast(d.msg || 'Lenh lai bi tu choi', 'bad'); S.lastError = Date.now();
+      }
+    }
+  } catch (e) {
+    if (active && Date.now() - (S.lastError || 0) > 2000) {
+      toast('Mat ket noi Pi - xe tu dung', 'bad'); S.lastError = Date.now();
+    }
+  }
+}, 100);
+
+/* save map */
+$('btn-save').onclick = async () => {
+  let name = $('mapname').value.trim();
+  if (!name) {
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    name = 'map_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds());
+    $('mapname').value = name;
+  }
+  const r = await api('/api/map/save', {name});
+  if (r.ok) { toast('Da luu: ' + r.msg, 'good'); refreshMaps(); }
+  else toast('Loi luu map: ' + (r.msg || r.status), 'bad');
+};
+
+$('btn-csv').onclick = () => { window.location.href = '/api/log.csv'; };
+
+$('btn-clear').onclick = () => { S.trail = []; toast('Da xoa quy dao'); };
+
+$('btn-reset').onclick = async () => {
+  if (!confirm('Xoa ban do hien tai va quet lai tu dau?\nMap chua luu se mat.')) return;
+  const b = $('btn-reset');
+  b.disabled = true; b.textContent = 'DANG XOA...';
+  const r = await api('/api/map/reset', {});
+  b.disabled = false; b.textContent = 'QUET LAI';
+  if (r.ok) { toast('Da xoa map, bat dau quet moi', 'good'); S.trail = []; }
+  else toast('Loi: ' + (r.msg || r.status), 'bad');
+};
+
+async function refreshMaps() {
+  try {
+    const r = await fetch('/api/maps');
+    const list = await r.json();
+    S.maps = list;
+    const el = $('maplist');
+    if (!list.length) { el.innerHTML = '<div class="empty">chua luu ban do nao</div>'; return; }
+    el.innerHTML = list.map(m =>
+      '<a href="/maps/' + encodeURIComponent(m.name) + '.yaml" target="_blank">' +
+      '<span>' + esc(m.name) + '</span><span class="d">' + m.mtime + '</span></a>'
+    ).join('');
+  } catch (e) {}
+}
+
+/* =========================================================================== boot */
+resize();
+connect();
+draw();
+refreshMaps();
+setInterval(() => {
+  if (es && es.readyState === 2) connect();   // 2 = CLOSED
+}, 4000);
+</script>
+</body>
+</html>

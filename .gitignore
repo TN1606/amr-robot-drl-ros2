@@ -1,0 +1,24 @@
+# Build / IDE / Python cache
+.pio/
+**/.pio/
+.vscode/
+**/.vscode/
+**/__pycache__/
+*.py[cod]
+.venv/
+
+# Heavy raw test media & university administrative forms
+VideoImagesTest/
+RobotForm/
+00_HUONG_DAN_LAM_BAO_CAO_CHO_BAN.md
+01_MO_TA_KY_THUAT_VA_DE_CUONG_BAO_CAO.md
+TaiLieu_ThamKhao_DongHoc/hutech_logo.png
+Screenshot*.png
+*.mp4
+*.avi
+*.mov
+*.rar
+*.zip
+*.log
+desktop.ini
+Thumbs.db

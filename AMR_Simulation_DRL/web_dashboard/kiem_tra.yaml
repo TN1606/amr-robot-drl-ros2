@@ -1,0 +1,6 @@
+image: kiem_tra.pgm
+resolution: 0.05000000074505806
+origin: [-2.710392355937826, -3.9630549131460007, 0.0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196
